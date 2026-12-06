@@ -18,7 +18,7 @@ from .zwift.ride import EmulatorState, RideEmulator
 log = logging.getLogger("vsteer")
 
 HINT_AFTER_S = 60
-FOCUS_CHECK_S = 0.25
+MYWHOOSH_CHECK_S = 0.25
 PICK_TIMEOUT_S = 120
 RELEASE_AFTER_S = 600  # no active game this long: let the remote sleep (#2)
 RELEASE_CHECK_S = 5
@@ -276,8 +276,8 @@ class Session:
 
     async def _watch_mywhoosh(self, core: Core) -> None:
         while True:
-            core.on_mywhoosh_focus(self._mywhoosh.active())
-            await asyncio.sleep(FOCUS_CHECK_S)
+            core.on_mywhoosh_window(self._mywhoosh.available())
+            await asyncio.sleep(MYWHOOSH_CHECK_S)
 
     async def _repick(self) -> None:
         if self._input_task:

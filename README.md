@@ -47,13 +47,14 @@ remote sleep to save its battery. Press a button to wake it and reconnect.
 
 | icon | means |
 |------|-------|
-| <img src="docs/tray/ready.png" width="24"> | remote connected and a game ready for steering |
+| <img src="docs/tray/ready.png" width="24"> | remote connected and a game selected |
 | <img src="docs/tray/partial.png" width="24"> | waiting for the remote or a game |
 | <img src="docs/tray/idle.png" width="24"> | waiting for both the remote and a game |
 | <img src="docs/tray/error.png" width="24"> | V-Steer can't steer; **Open log** in the menu says why |
 
-Hover the icon to see **Game: Zwift**, **Game: MyWhoosh**, or **Game: waiting**. The tooltip also
-shows the remote's battery level, which is passed on to Zwift. A notification warns when it drops to 15%.
+Hover the icon to see **Game: Zwift**, **Game: MyWhoosh**, or **Game: waiting**. MyWhoosh stays selected
+while its window is open, including when you open the tray. The tooltip also shows the remote's
+battery level, which is passed on to Zwift. A notification warns when it drops to 15%.
 
 Right-click the icon for the menu: **Swap + and −**, **Pick another remote…**, **Start with
 Windows**, **Open log**, **Open settings folder**, **Help** and **Quit**.

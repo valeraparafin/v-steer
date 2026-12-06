@@ -219,7 +219,7 @@ def test_status_changes_reach_the_icon_and_tooltip(tmp_path):
     assert h.icon.icon.tobytes() == render(IconState.READY, 32).tobytes()
     assert h.icon.title == "V-Steer 0.2.0 · Remote: connected · Game: Zwift"
     assert h.labels()[0] == "Remote: connected · Game: Zwift"
-    h.session.events.status(Status(InputState.CONNECTED, mywhoosh_focused=True))
+    h.session.events.status(Status(InputState.CONNECTED, mywhoosh_open=True))
     assert h.icon.icon.tobytes() == render(IconState.READY, 32).tobytes()
     assert h.icon.title == "V-Steer 0.2.0 · Remote: connected · Game: MyWhoosh"
     assert h.labels()[0] == "Remote: connected · Game: MyWhoosh"

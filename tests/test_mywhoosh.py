@@ -22,7 +22,7 @@ class Desktop:
         return self.window
 
     def process_name(self, window):
-        return self.process
+        return self.process if window == 101 else "explorer.exe"
 
     def arrow(self, direction, *, release=False):
         self.keys.append((direction, release))
@@ -70,7 +70,7 @@ async def test_ready_zwift_wins_even_with_mywhoosh_focused_and_releases_priority
     desktop = Desktop()
     emulator = SimpleNamespace(pulse=AsyncMock(return_value=True))
     core = Core(Config(pulse_ms=1), emulator, mywhoosh=MyWhooshKeyboard(desktop))
-    core.on_mywhoosh_focus(True)
+    core.on_mywhoosh_window(True)
     core.on_emulator_state(EmulatorState.READY)
     assert status_line(core.status).endswith("Game: Zwift")
 
@@ -109,19 +109,35 @@ async def test_queued_mywhoosh_tap_does_not_send_an_arrow_after_zwift_becomes_re
 
 
 @pytest.mark.asyncio
-async def test_session_reports_mywhoosh_focus_and_neutral_waiting(tmp_path):
+async def test_session_shows_mywhoosh_in_the_background_until_the_game_closes(tmp_path):
     from vsteer.mywhoosh import MyWhooshKeyboard
 
     desktop = Desktop()
-    session = Session(Config(), tmp_path / "v-steer.toml", Events(), mywhoosh=MyWhooshKeyboard(desktop))
-    core = Core(Config(), SimpleNamespace())
+    keyboard = MyWhooshKeyboard(desktop)
+    session = Session(Config(), tmp_path / "v-steer.toml", Events(), mywhoosh=keyboard)
+    emulator = SimpleNamespace(pulse=AsyncMock(return_value=False))
+    core = Core(Config(pulse_ms=1), emulator, mywhoosh=keyboard)
     statuses = asyncio.Queue()
     core.subscribe(statuses.put_nowait)
     watch = asyncio.create_task(session._watch_mywhoosh(core))
     try:
         assert status_line(await statuses.get()).endswith("Game: waiting")
         assert status_line(await asyncio.wait_for(statuses.get(), 1)).endswith("Game: MyWhoosh")
-        desktop.process = "explorer.exe"
+        desktop.window = 202
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(statuses.get(), 0.5)
+        assert status_line(core.status).endswith("Game: MyWhoosh")
+        core.on_tap(Tap.LEFT)
+        await core.wait_idle()
+        assert desktop.keys == []
+
+        desktop.window = 101
+        core.on_tap(Tap.RIGHT)
+        await core.wait_idle()
+        assert desktop.keys == [(Tap.RIGHT, False), (Tap.RIGHT, True)]
+
+        desktop.window = 202
+        desktop.process = None
         assert status_line(await asyncio.wait_for(statuses.get(), 1)).endswith("Game: waiting")
     finally:
         watch.cancel()

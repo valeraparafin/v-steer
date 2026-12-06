@@ -98,17 +98,31 @@ class MyWhooshKeyboard:
         if self._desktop is None and sys.platform == "win32":
             self._desktop = _WindowsDesktop()
         self._lock = asyncio.Lock()
+        self._last_game_window: int | None = None
+
+    def _is_game_window(self, window: int) -> bool:
+        return bool(_GAME_EXE.fullmatch(self._desktop.process_name(window) or ""))
 
     def _game_window(self) -> int | None:
         if self._desktop is None:
             return None
         window = self._desktop.foreground_window()
-        if window and _GAME_EXE.fullmatch(self._desktop.process_name(window) or ""):
+        if window and self._is_game_window(window):
+            self._last_game_window = window
             return window
         return None
 
     def active(self) -> bool:
         return self._game_window() is not None
+
+    def available(self) -> bool:
+        """Keep the recognized game visible in the tray while its window still exists."""
+        if self.active():
+            return True
+        if self._last_game_window is not None and self._is_game_window(self._last_game_window):
+            return True
+        self._last_game_window = None
+        return False
 
     async def pulse(self, direction: Tap, pulse_ms: int, *, can_send: Callable[[], bool] | None = None) -> bool | None:
         """Return None for a different app, False for a dropped MyWhoosh press."""

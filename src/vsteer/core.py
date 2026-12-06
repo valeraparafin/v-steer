@@ -28,13 +28,13 @@ class Status:
     zwift: EmulatorState = EmulatorState.STOPPED
     vs200_address: str = ""
     battery: int | None = None  # the remote's level while connected (#36)
-    mywhoosh_focused: bool = False
+    mywhoosh_open: bool = False
 
     @property
     def steering_game(self) -> SteeringGame | None:
         if self.zwift is EmulatorState.READY:
             return SteeringGame.ZWIFT
-        if self.mywhoosh_focused:
+        if self.mywhoosh_open:
             return SteeringGame.MYWHOOSH
         return None
 
@@ -116,8 +116,8 @@ class Core:
     def on_emulator_state(self, state: EmulatorState) -> None:
         self._update(zwift=state)
 
-    def on_mywhoosh_focus(self, focused: bool) -> None:
-        self._update(mywhoosh_focused=focused)
+    def on_mywhoosh_window(self, is_open: bool) -> None:
+        self._update(mywhoosh_open=is_open)
 
     def _update(self, **changes) -> None:
         new = replace(self.status, **changes)

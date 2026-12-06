@@ -39,8 +39,8 @@ def test_tooltip_and_status_line():
     assert tooltip("0.2.0", s, "Config error") == "V-Steer 0.2.0 · Error: Config error"
 
 
-def test_focused_mywhoosh_is_ready_even_while_zwift_is_handshaking():
-    status = Status(InputState.CONNECTED, EmulatorState.CONNECTED, mywhoosh_focused=True)
+def test_open_mywhoosh_is_shown_while_zwift_is_handshaking():
+    status = Status(InputState.CONNECTED, EmulatorState.CONNECTED, mywhoosh_open=True)
     assert status_line(status) == "Remote: connected · Game: MyWhoosh"
     assert icon_state(status, None) is IconState.READY
 
