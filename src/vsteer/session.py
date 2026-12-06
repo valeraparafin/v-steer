@@ -11,14 +11,16 @@ from pathlib import Path
 
 from . import config, net, update
 from .core import Core, Status
+from .mywhoosh import MyWhooshKeyboard
 from .vs200 import SCAN_S, InputState, Vs200Input, find_remote, pick_remote
 from .zwift.ride import EmulatorState, RideEmulator
 
 log = logging.getLogger("vsteer")
 
 HINT_AFTER_S = 60
+FOCUS_CHECK_S = 0.25
 PICK_TIMEOUT_S = 120
-RELEASE_AFTER_S = 600  # no Zwift this long: let the remote sleep (#2)
+RELEASE_AFTER_S = 600  # no active game this long: let the remote sleep (#2)
 RELEASE_CHECK_S = 5
 ASLEEP_AFTER_S = 30  # a released remote unseen this long has gone to sleep (#39)
 WAKE_PAUSE_S = 1
@@ -70,15 +72,15 @@ def zwift_connected(state: EmulatorState) -> bool:
 
 
 class ReleaseTimer:
-    """Fires once after Zwift has not been connected for `after_s`; a held remote never sleeps."""
+    """Fires once after neither game has needed the remote for `after_s`."""
 
     def __init__(self, after_s: float = RELEASE_AFTER_S) -> None:
         self.after_s = after_s
         self._away_since: float | None = None
         self._fired = False
 
-    def update(self, state: EmulatorState, now: float) -> bool:
-        if zwift_connected(state):
+    def update(self, state: EmulatorState, now: float, *, mywhoosh_active: bool = False) -> bool:
+        if zwift_connected(state) or mywhoosh_active:
             self._away_since, self._fired = None, False
             return False
         if self._away_since is None:
@@ -137,7 +139,8 @@ async def _hint_loop(emulator: RideEmulator) -> None:
 class Session:
     def __init__(self, cfg: config.Config, cfg_path: Path, events: Events, *, pick=pick_remote,
                  input_factory=Vs200Input, emulator_factory=RideEmulator, lan: str | None = None,
-                 check_update=update.check_for_update, find_device=None) -> None:
+                 check_update=update.check_for_update, find_device=None,
+                 mywhoosh: MyWhooshKeyboard | None = None) -> None:
         self.cfg = cfg
         self.cfg_path = cfg_path
         self.events = events
@@ -147,6 +150,7 @@ class Session:
         self._lan = lan
         self._check_update = check_update
         self._find_device = find_device or find_remote
+        self._mywhoosh = mywhoosh if mywhoosh is not None else MyWhooshKeyboard()
         self._stop_requested = asyncio.Event()
         self._done = asyncio.Event()
         self._running = False
@@ -219,7 +223,7 @@ class Session:
             return 2
 
         emulator = self._emulator_factory(lan, device_name=cfg.device_name)
-        core = Core(cfg, emulator)
+        core = Core(cfg, emulator, mywhoosh=self._mywhoosh)
         core.subscribe(self.events.status)
         emulator.on_state_change = core.on_emulator_state
         try:
@@ -235,6 +239,7 @@ class Session:
                  emulator.advertised_name, lan, emulator.bound_port)
         hint = self._spawn(_hint_loop(emulator))
         self._spawn(self._release_loop(emulator))
+        self._spawn(self._watch_mywhoosh(core))
         self._start_input()
         try:
             await self._crashed  # raises if a background job failed unexpectedly; else until cancelled
@@ -245,6 +250,7 @@ class Session:
                 if task and not task.done():
                     task.cancel()
             await asyncio.gather(*self._tasks, *(t for t in (self._input_task,) if t), return_exceptions=True)
+            await core.stop()
             await emulator.stop()
         return 0
 
@@ -267,6 +273,11 @@ class Session:
         self._save()
 
     # --- internals -------------------------------------------------------------
+
+    async def _watch_mywhoosh(self, core: Core) -> None:
+        while True:
+            core.on_mywhoosh_focus(self._mywhoosh.active())
+            await asyncio.sleep(FOCUS_CHECK_S)
 
     async def _repick(self) -> None:
         if self._input_task:
@@ -294,11 +305,12 @@ class Session:
             if was_released and not self._released:  # back by a press or a pick: count 10 min anew
                 timer = ReleaseTimer(self.release_after_s)
             was_released = self._released
-            if self._released and zwift_connected(emulator.state):
+            mywhoosh_active = self._mywhoosh.active()
+            if self._released and (zwift_connected(emulator.state) or mywhoosh_active):
                 await self._stop_wake_watch()
                 self._released = False
                 self._start_input()
-            elif timer.update(emulator.state, loop.time()) and not self._released:
+            elif timer.update(emulator.state, loop.time(), mywhoosh_active=mywhoosh_active) and not self._released:
                 await self._release()
 
     async def _release(self) -> None:
@@ -308,8 +320,8 @@ class Session:
         self._released = True
         if self._core:
             self._core.on_input_state(InputState.ASLEEP)
-        log.info("VS200 released: Zwift not connected for %d min, so the remote can sleep. "
-                 "Press a button on it, or connect Zwift, to use it again.", round(self.release_after_s / 60))
+        log.info("VS200 released: neither game needed it for %d min, so the remote can sleep. "
+                 "Press a button, connect Zwift, or focus MyWhoosh to use it again.", round(self.release_after_s / 60))
         self._wake_task = self._spawn(self._wake_watch())
 
     async def _stop_wake_watch(self) -> None:

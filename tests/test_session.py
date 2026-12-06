@@ -1,11 +1,13 @@
 import asyncio
 import logging
+from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
 
 from vsteer import config
 from vsteer.config import Config
+from vsteer.mywhoosh import MyWhooshKeyboard
 from vsteer.session import Events, HintTimer, ReleaseTimer, Session, WakeWatch
 from vsteer.update import RELEASES_PAGE
 from vsteer.vs200 import InputState
@@ -111,7 +113,8 @@ def _session(tmp_path, cfg=None, *, pick=None, lan="192.168.1.140", events=None,
     session = Session(cfg or Config(vs200_address="AA:AA:AA:AA:AA:AA"), tmp_path / "config.toml", events,
                       pick=pick or never_pick, input_factory=FakeInput,
                       emulator_factory=emulator_factory or FakeEmulator, lan=lan, check_update=check_update,
-                      find_device=find_device)
+                      find_device=find_device,
+                      mywhoosh=MyWhooshKeyboard(SimpleNamespace(foreground_window=lambda: None)))
     return session, events
 
 

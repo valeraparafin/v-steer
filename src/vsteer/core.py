@@ -1,4 +1,4 @@
-"""Wires VS200 taps to Zwift pulses and keeps the status the UI shows."""
+"""Routes VS200 taps and keeps the status the UI shows."""
 
 from __future__ import annotations
 
@@ -6,13 +6,20 @@ import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from enum import Enum
 
 from .config import Config
 from .events import Tap
+from .mywhoosh import MyWhooshKeyboard
 from .vs200 import InputState
 from .zwift.ride import EmulatorState
 
 log = logging.getLogger("vsteer")
+
+
+class SteeringGame(Enum):
+    ZWIFT = "Zwift"
+    MYWHOOSH = "MyWhoosh"
 
 
 @dataclass(frozen=True)
@@ -21,12 +28,22 @@ class Status:
     zwift: EmulatorState = EmulatorState.STOPPED
     vs200_address: str = ""
     battery: int | None = None  # the remote's level while connected (#36)
+    mywhoosh_focused: bool = False
+
+    @property
+    def steering_game(self) -> SteeringGame | None:
+        if self.zwift is EmulatorState.READY:
+            return SteeringGame.ZWIFT
+        if self.mywhoosh_focused:
+            return SteeringGame.MYWHOOSH
+        return None
 
 
 class Core:
-    def __init__(self, cfg: Config, emulator) -> None:
+    def __init__(self, cfg: Config, emulator, *, mywhoosh: MyWhooshKeyboard | None = None) -> None:
         self.cfg = cfg
         self.emulator = emulator
+        self._mywhoosh = mywhoosh
         self._status = Status(vs200_address=cfg.vs200_address)
         self._listeners: list[Callable[[Status], None]] = []
         self._tasks: set[asyncio.Task] = set()
@@ -51,6 +68,16 @@ class Core:
         task.add_done_callback(self._tasks.discard)
 
     async def _steer(self, direction: Tap) -> None:
+        if self._mywhoosh is not None and self._can_steer_mywhoosh():
+            delivered = await self._mywhoosh.pulse(
+                direction, self.cfg.pulse_ms, can_send=self._can_steer_mywhoosh,
+            )
+            if delivered is not None:
+                if delivered:
+                    log.info("steer %s: MyWhoosh", direction.value)
+                else:
+                    log.warning("steer %s dropped: game changed or Windows rejected the key", direction.value)
+                return
         delivered = await self.emulator.pulse(direction, self.cfg.pulse_ms)
         if delivered:
             log.info("steer %s", direction.value)
@@ -60,6 +87,15 @@ class Core:
     async def wait_idle(self) -> None:
         while self._tasks:
             await asyncio.gather(*list(self._tasks))
+
+    async def stop(self) -> None:
+        tasks = list(self._tasks)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    def _can_steer_mywhoosh(self) -> bool:
+        return self.status.steering_game is not SteeringGame.ZWIFT
 
     def on_input_state(self, state: InputState) -> None:
         if state is InputState.CONNECTED:
@@ -79,6 +115,9 @@ class Core:
 
     def on_emulator_state(self, state: EmulatorState) -> None:
         self._update(zwift=state)
+
+    def on_mywhoosh_focus(self, focused: bool) -> None:
+        self._update(mywhoosh_focused=focused)
 
     def _update(self, **changes) -> None:
         new = replace(self.status, **changes)

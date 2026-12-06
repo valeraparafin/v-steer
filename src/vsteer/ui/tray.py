@@ -101,7 +101,7 @@ class TrayEvents(Events):
         self._app.notifier.once("pick")
 
     def picked(self, address: str, device: str) -> None:
-        self._app.notifier.once("picked", device=device)
+        self._app.notifier.once("picked")
 
     def update_available(self, tag: str) -> None:
         self._app.set_update(tag)

@@ -209,7 +209,7 @@ def test_the_tray_starts_idle_and_runs_the_session_on_its_own_thread(tmp_path):
     wait_for(lambda: h.session.calls)
     assert h.session.calls[0] == ("run", "v-steer-session")
     assert h.icon.icon.tobytes() == render(IconState.IDLE, 32).tobytes()
-    assert h.icon.title == "V-Steer 0.2.0 · Remote: searching · Zwift: waiting"
+    assert h.icon.title == "V-Steer 0.2.0 · Remote: searching · Game: waiting"
     assert h.quit() == 0
 
 
@@ -217,14 +217,18 @@ def test_status_changes_reach_the_icon_and_tooltip(tmp_path):
     h = Harness(tmp_path).start()
     h.session.events.status(Status(InputState.CONNECTED, EmulatorState.READY))
     assert h.icon.icon.tobytes() == render(IconState.READY, 32).tobytes()
-    assert h.icon.title == "V-Steer 0.2.0 · Remote: connected · Zwift: ready"
-    assert h.labels()[0] == "Remote: connected · Zwift: ready"
+    assert h.icon.title == "V-Steer 0.2.0 · Remote: connected · Game: Zwift"
+    assert h.labels()[0] == "Remote: connected · Game: Zwift"
+    h.session.events.status(Status(InputState.CONNECTED, mywhoosh_focused=True))
+    assert h.icon.icon.tobytes() == render(IconState.READY, 32).tobytes()
+    assert h.icon.title == "V-Steer 0.2.0 · Remote: connected · Game: MyWhoosh"
+    assert h.labels()[0] == "Remote: connected · Game: MyWhoosh"
     h.quit()
 
 
 def test_menu_matches_the_spec(tmp_path):
     h = Harness(tmp_path).start()
-    assert h.labels() == ["Remote: searching · Zwift: waiting", "Swap + and −", "Pick another remote…",
+    assert h.labels() == ["Remote: searching · Game: waiting", "Swap + and −", "Pick another remote…",
                           "Start with Windows", "Open log", "Open settings folder", "Help", "Quit"]
     assert not h.items()[0].enabled  # the status line is not a button
     h.quit()
@@ -264,7 +268,7 @@ def test_pick_and_picked_notify_once_until_pick_another(tmp_path):
     events.pick_started()
     assert [n for n, _ in h.icon.notes] == [
         "Press a button on the VS200 you want to steer with.",
-        "Remote saved. In Zwift: Paired Devices → Controls → KICKR BIKE PRO 1337.",
+        "Remote saved.",
     ]
     h.click("Pick another remote…")
     wait_for(lambda: "pick_another" in h.session.calls)

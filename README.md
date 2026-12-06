@@ -1,13 +1,14 @@
 # <img src="docs/icon.png" width="40" align="center"> V-Steer
 
-Steer in Zwift with a ThinkRider VS200 thumb remote: tap `+` to move right, `−` to move left.
+Steer in Zwift or MyWhoosh with a ThinkRider VS200 thumb remote. Tap `+` to move right and
+`−` to move left.
 Your other VS200 keeps shifting through the trainer as before.
 
 ## You need
 
 - A Windows 10/11 PC with Bluetooth.
 - A second VS200 that is **not** connected to the trainer.
-- Zwift on this PC, or on another device on the same network.
+- Zwift on this PC or another device on the same network, or MyWhoosh on this PC.
 
 ## First run
 
@@ -17,8 +18,8 @@ Your other VS200 keeps shifting through the trainer as before.
 3. If Windows Firewall asks, click **Allow** (Private networks is enough).
 4. A notification asks you to press a button on the VS200: wake the steering remote and press
    any button. The app remembers this remote.
-5. In Zwift: **Paired Devices → Controls** → pick **KICKR BIKE PRO 1337**.
-   Zwift says "Welcome to steering".
+5. For Zwift, open **Paired Devices → Controls** and pick **KICKR BIKE PRO 1337**.
+   Zwift says "Welcome to steering". For MyWhoosh, open the game on the same PC and keep it in focus.
 
    <img src="docs/screens/zwift-pair.png" width="400" alt="Zwift's Pair Device list with KICKR BIKE PRO 1337 ticked">
 
@@ -28,27 +29,31 @@ To stop, right-click the icon → **Quit**.
 
 ## Every next ride
 
-Run `V-Steer.exe` (or tick **Start with Windows** in its menu), then start Zwift.
+Run `V-Steer.exe` (or tick **Start with Windows** in its menu), then start your game.
 
 - V-Steer started while Zwift is already open: Zwift pairs it by itself.
 - V-Steer started first (e.g. with Windows): in Zwift, **Paired Devices → Controls** → pick
   **KICKR BIKE PRO 1337** once per ride; it is listed at once. Zwift restores only Bluetooth
   devices by itself, not Wi-Fi ones like this ([#10](https://github.com/valeraparafin/v-steer/issues/10)).
 
-With no Zwift for 10 min, V-Steer lets the remote go so it can sleep and save its battery. To use
-it again, press any button on the remote: it reconnects by itself.
+V-Steer automatically gives a ready Zwift Controls connection priority. MyWhoosh receives `←` and
+`→` when its window has keyboard focus and the Zwift link is still waiting. Close the tray menu and
+click the game window to return focus to MyWhoosh.
+
+After 10 minutes without a connected Zwift session or a focused MyWhoosh window, V-Steer lets the
+remote sleep to save its battery. Press a button to wake it and reconnect.
 
 ## The tray icon
 
 | icon | means |
 |------|-------|
-| <img src="docs/tray/ready.png" width="24"> | ready: the remote and Zwift are connected |
-| <img src="docs/tray/partial.png" width="24"> | one of them is connected; hover the icon to see which |
-| <img src="docs/tray/idle.png" width="24"> | neither is connected yet |
+| <img src="docs/tray/ready.png" width="24"> | remote connected and a game ready for steering |
+| <img src="docs/tray/partial.png" width="24"> | waiting for the remote or a game |
+| <img src="docs/tray/idle.png" width="24"> | waiting for both the remote and a game |
 | <img src="docs/tray/error.png" width="24"> | V-Steer can't steer; **Open log** in the menu says why |
 
-Hover the icon to see the remote's battery level (it is passed on to Zwift too); a notification
-warns when it drops to 15%.
+Hover the icon to see **Game: Zwift**, **Game: MyWhoosh**, or **Game: waiting**. The tooltip also
+shows the remote's battery level, which is passed on to Zwift. A notification warns when it drops to 15%.
 
 Right-click the icon for the menu: **Swap + and −**, **Pick another remote…**, **Start with
 Windows**, **Open log**, **Open settings folder**, **Help** and **Quit**.
