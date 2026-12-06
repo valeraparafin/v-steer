@@ -320,9 +320,46 @@ def test_swap_click_reaches_the_session_on_its_loop(tmp_path):
 
 def test_quit_stops_the_session_then_the_tray(tmp_path):
     h = Harness(tmp_path).start()
+    wait_for(lambda: h.session.calls)
     assert h.quit() == 0
     assert "stop" in h.session.calls
     assert not h.app.loop.alive
+
+
+def test_quit_waits_for_session_creation_already_in_progress(tmp_path):
+    h = Harness(tmp_path)
+    factory = h.app._session_factory
+    entered = threading.Event()
+    release = threading.Event()
+
+    def delayed_factory(events):
+        entered.set()
+        assert release.wait(2)
+        return factory(events)
+
+    h.app._session_factory = delayed_factory
+    h.start()
+    try:
+        assert entered.wait(1)
+        h.click("Quit")
+        assert not h.icon.stopped.wait(0.1)
+    finally:
+        release.set()
+        h.thread.join(5)
+    assert h.rc == 0
+    assert "stop" in h.session.calls
+    assert not h.app.loop.alive
+
+
+def test_tray_can_quit_if_background_loop_creation_fails(tmp_path, monkeypatch):
+    def broken_loop():
+        raise OSError("background loop failed to initialize")
+
+    monkeypatch.setattr(asyncio, "new_event_loop", broken_loop)
+    h = Harness(tmp_path).start()
+    wait_for(lambda: h.icon.notes)
+    assert "background loop failed to initialize" in h.icon.notes[0][0]
+    assert h.quit() == 0
 
 
 def test_a_click_after_the_session_died_is_ignored(tmp_path, caplog):
