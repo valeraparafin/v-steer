@@ -226,6 +226,18 @@ def test_status_changes_reach_the_icon_and_tooltip(tmp_path):
     h.quit()
 
 
+def test_zwift_link_warning_keeps_mywhoosh_available_in_the_tray(tmp_path):
+    h = Harness(tmp_path).start()
+    try:
+        h.session.events.zwift_unavailable("No LAN address found")
+        h.session.events.status(Status(InputState.CONNECTED, mywhoosh_open=True))
+        assert "No LAN address found" in h.icon.notes[0][0]
+        assert h.labels()[0] == "Remote: connected · Game: MyWhoosh"
+        assert h.icon.icon.tobytes() == render(IconState.READY, 32).tobytes()
+    finally:
+        h.quit()
+
+
 def test_menu_matches_the_spec(tmp_path):
     h = Harness(tmp_path).start()
     assert h.labels() == ["Remote: searching · Game: waiting", "Swap + and −", "Pick another remote…",
@@ -314,7 +326,9 @@ def test_quit_stops_the_session_then_the_tray(tmp_path):
 
 
 def test_a_click_after_the_session_died_is_ignored(tmp_path, caplog):
-    h = Harness(tmp_path).start()
+    h = Harness(tmp_path, run_result=0).start()
+    session = h.session
+    wait_for(lambda: session.calls)
     h.app.loop.stop()
     with caplog.at_level(logging.INFO, logger="vsteer"):
         h.click("Swap + and −")

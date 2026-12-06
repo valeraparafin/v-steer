@@ -7,6 +7,7 @@ import pytest
 
 from vsteer import config
 from vsteer.config import Config
+from vsteer.events import Tap
 from vsteer.mywhoosh import MyWhooshKeyboard
 from vsteer.session import Events, HintTimer, ReleaseTimer, Session, WakeWatch
 from vsteer.update import RELEASES_PAGE
@@ -29,6 +30,9 @@ class RecordingEvents(Events):
 
     def update_available(self, tag):
         self.calls.append(("update", tag))
+
+    def zwift_unavailable(self, reason):
+        self.calls.append(("zwift_unavailable", reason))
 
     def fatal(self, reason):
         self.calls.append(("fatal", reason))
@@ -103,7 +107,7 @@ async def _never_found(address, timeout):
 
 
 def _session(tmp_path, cfg=None, *, pick=None, lan="192.168.1.140", events=None, emulator_factory=None,
-             check_update=_no_update, find_device=_never_found):
+             check_update=_no_update, find_device=_never_found, mywhoosh=None):
     FakeEmulator.instances, FakeInput.instances = [], []
 
     async def never_pick(timeout):
@@ -114,7 +118,7 @@ def _session(tmp_path, cfg=None, *, pick=None, lan="192.168.1.140", events=None,
                       pick=pick or never_pick, input_factory=FakeInput,
                       emulator_factory=emulator_factory or FakeEmulator, lan=lan, check_update=check_update,
                       find_device=find_device,
-                      mywhoosh=MyWhooshKeyboard(SimpleNamespace(foreground_window=lambda: None)))
+                      mywhoosh=mywhoosh or MyWhooshKeyboard(SimpleNamespace(foreground_window=lambda: None)))
     return session, events
 
 
@@ -144,19 +148,45 @@ async def test_no_press_on_first_run_is_fatal(tmp_path):
     assert events.named("fatal") == [("fatal", "No VS200 was pressed within 2 minutes")]
 
 
-async def test_no_lan_address_is_fatal_once(tmp_path):
-    session, events = _session(tmp_path, lan="")
-    assert await session.run() == 2
-    assert events.named("fatal") == [("fatal", "No LAN address found")]
+@pytest.mark.parametrize("lan,reason", [
+    ("", "No LAN address found"),
+    ("127.0.0.1", "port 36866 in use"),
+    ("127.0.0.1", "mDNS cleanup failed"),
+])
+async def test_mywhoosh_starts_and_steers_when_the_zwift_link_is_unavailable(tmp_path, lan, reason):
+    class BrokenEmulator(FakeEmulator):
+        async def start(self):
+            if reason == "mDNS cleanup failed":
+                self.on_state_change(EmulatorState.READY)
+            raise OSError(reason)
 
+    arrows = []
 
-async def test_a_taken_port_is_fatal(tmp_path):
-    def broken(address, device_name):
-        return FakeEmulator(address, device_name, fail=OSError("port 36866 in use"))
+    def arrow(direction, *, release=False):
+        arrows.append((direction, release))
+        return True
 
-    session, events = _session(tmp_path, emulator_factory=broken)
-    assert await session.run() == 2
-    assert events.named("fatal") == [("fatal", "Zwift link could not start: port 36866 in use")]
+    desktop = SimpleNamespace(foreground_window=lambda: 1, process_name=lambda window: "MyWhoosh.exe", arrow=arrow)
+    session, events = _session(tmp_path, Config(pulse_ms=1),
+                               pick=_picks("A1:A1:A1:A1:A1:A1", "B2:B2:B2:B2:B2:B2"), lan=lan,
+                               emulator_factory=BrokenEmulator, mywhoosh=MyWhooshKeyboard(desktop))
+    task = asyncio.create_task(session.run())
+    try:
+        await until(lambda: FakeInput.instances)
+        assert events.named("zwift_unavailable") == [("zwift_unavailable", reason)]
+        assert events.named("fatal") == []
+        await session.pick_another()
+        remote = FakeInput.instances[-1]
+        assert remote.address == "B2:B2:B2:B2:B2:B2"
+        remote.on_state(InputState.CONNECTED)
+        remote.on_battery(87)
+        remote.on_tap(Tap.RIGHT)
+        await until(lambda: len(arrows) == 2)
+        assert arrows == [(Tap.RIGHT, False), (Tap.RIGHT, True)]
+        assert events.named("status")[-1][1].battery == 87
+    finally:
+        await session.stop()
+    assert await task == 0
 
 
 async def test_status_reaches_events(tmp_path):

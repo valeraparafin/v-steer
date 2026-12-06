@@ -340,7 +340,8 @@ async def test_a_release_alone_is_not_a_delivered_steer(emu, monkeypatch):
     await z.close()
 
 
-async def test_cancelling_a_zwift_pulse_sends_the_release_frame(emu, monkeypatch):
+@pytest.mark.parametrize("release_blocked", [False, True])
+async def test_cancelling_a_zwift_pulse_attempts_a_bounded_release(emu, monkeypatch, release_blocked):
     z = await FakeZwift.connect(emu.bound_port)
     await z.session()
     first_press = asyncio.Event()
@@ -349,15 +350,18 @@ async def test_cancelling_a_zwift_pulse_sends_the_release_frame(emu, monkeypatch
     async def record(char_uuid, value):
         frames.append(value)
         first_press.set()
+        if release_blocked and value == P.RELEASED_FRAME:
+            await asyncio.Event().wait()
         return 1
 
+    monkeypatch.setattr(ride_module, "RELEASE_SEND_TIMEOUT_S", 0.02, raising=False)
     monkeypatch.setattr(emu.dircon, "notify", record)
     task = asyncio.create_task(emu.pulse(Tap.LEFT, 500))
     try:
         await asyncio.wait_for(first_press.wait(), 1)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
-            await task
+            await asyncio.wait_for(task, 0.5)
         assert frames == [P.keypad_frame(Tap.LEFT), P.RELEASED_FRAME]
     finally:
         await z.close()

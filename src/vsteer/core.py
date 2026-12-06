@@ -78,8 +78,7 @@ class Core:
                 else:
                     log.warning("steer %s dropped: game changed or Windows rejected the key", direction.value)
                 return
-        delivered = await self.emulator.pulse(direction, self.cfg.pulse_ms)
-        if delivered:
+        if self.emulator is not None and await self.emulator.pulse(direction, self.cfg.pulse_ms):
             log.info("steer %s", direction.value)
         else:
             log.info("steer %s dropped: Zwift is not connected", direction.value)
@@ -106,7 +105,8 @@ class Core:
     def on_battery(self, level: int) -> None:
         if not 0 <= level <= 100 or self.status.vs200 is not InputState.CONNECTED:
             return  # a broken read, or a late one after the remote dropped
-        self.emulator.set_battery(level)
+        if self.emulator is not None:
+            self.emulator.set_battery(level)
         self._update(battery=level)
 
     def set_address(self, address: str) -> None:

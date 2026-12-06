@@ -16,6 +16,7 @@ MESSAGES = {
     "picked": "Remote saved.",
     "update": "V-Steer {tag} is out. Download it from the V-Steer menu.",
     "battery": "The steering remote's battery is at {level}%. Charge it soon.",
+    "zwift_unavailable": "Zwift link unavailable ({reason}). You can still steer in MyWhoosh.",
     "error": "V-Steer can't steer: {reason}. Open the log from the V-Steer menu.",
 }
 

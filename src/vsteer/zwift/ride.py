@@ -17,6 +17,7 @@ log = logging.getLogger("vsteer")
 
 PORT_RANGE = 10
 NAME_ATTEMPTS = 5
+RELEASE_SEND_TIMEOUT_S = 0.5
 
 
 class EmulatorState(Enum):
@@ -218,7 +219,11 @@ class RideEmulator:
                     pressed += await self._send(P.ASYNC_CHAR_UUID, frame)
                     await asyncio.sleep(min(repeat_ms, ms - i * repeat_ms) / 1000)
             finally:
-                await self._send(P.ASYNC_CHAR_UUID, P.RELEASED_FRAME)
+                try:
+                    async with asyncio.timeout(RELEASE_SEND_TIMEOUT_S):
+                        await self._send(P.ASYNC_CHAR_UUID, P.RELEASED_FRAME)
+                except TimeoutError:
+                    log.debug("Timed out sending the Zwift steering release frame")
             await asyncio.sleep(self.gap_s)
             return pressed > 0  # False: Zwift dropped the link before any pressed frame reached it
 

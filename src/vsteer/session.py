@@ -41,6 +41,9 @@ class Events:
     def update_available(self, tag: str) -> None:
         pass
 
+    def zwift_unavailable(self, reason: str) -> None:
+        pass
+
     def fatal(self, reason: str) -> None:
         pass
 
@@ -206,7 +209,7 @@ class Session:
 
     async def _ride(self) -> int:
         cfg = self.cfg
-        address = None  # a first-run pick; announced once Zwift has a name to list
+        address = None
         if not cfg.vs200_address:
             log.info("First run: wake the VS200 you want to steer with and press any button on it ...")
             address = await self._pick_remote()
@@ -215,29 +218,15 @@ class Session:
                 self.events.fatal("No VS200 was pressed within 2 minutes")
                 return 2
 
-        lan = cfg.network_address or (self._lan if self._lan is not None
-                                      else net.pick_address(net.list_adapters(), net.default_route_ip()))
-        if not lan:
-            log.error("No LAN address found to advertise on. Set [network] address in %s", self.cfg_path)
-            self.events.fatal("No LAN address found")
-            return 2
-
-        emulator = self._emulator_factory(lan, device_name=cfg.device_name)
-        core = Core(cfg, emulator, mywhoosh=self._mywhoosh)
+        core = Core(cfg, emulator=None, mywhoosh=self._mywhoosh)
         core.subscribe(self.events.status)
-        emulator.on_state_change = core.on_emulator_state
-        try:
-            await emulator.start()
-        except Exception as exc:  # noqa: BLE001 - port taken or mDNS failed: steering cannot work
-            log.error("Zwift link could not start: %s", exc)
-            self.events.fatal(f"Zwift link could not start: {exc}")
-            return 2
+        emulator = await self._start_zwift(core)
+        core.emulator = emulator
         self._emulator, self._core = emulator, core
-        if address:  # named now: a taken mDNS name makes Zwift list "... 2"
-            self.events.picked(address, emulator.advertised_name)
-        log.info("Advertising '%s' on %s:%d. In Zwift: Paired Devices -> Controls -> pair it.",
-                 emulator.advertised_name, lan, emulator.bound_port)
-        hint = self._spawn(_hint_loop(emulator))
+        if address:
+            self._announce_picked(address)
+        if emulator is not None:
+            self._spawn(_hint_loop(emulator))
         self._spawn(self._release_loop(emulator))
         self._spawn(self._watch_mywhoosh(core))
         self._start_input()
@@ -245,13 +234,13 @@ class Session:
             await self._crashed  # raises if a background job failed unexpectedly; else until cancelled
         finally:
             self._core = None
-            hint.cancel()
             for task in [*self._tasks, self._input_task]:
                 if task and not task.done():
                     task.cancel()
             await asyncio.gather(*self._tasks, *(t for t in (self._input_task,) if t), return_exceptions=True)
             await core.stop()
-            await emulator.stop()
+            if emulator is not None:
+                await emulator.stop()
         return 0
 
     # --- actions from the UI -----------------------------------------------------
@@ -274,6 +263,31 @@ class Session:
 
     # --- internals -------------------------------------------------------------
 
+    async def _start_zwift(self, core: Core) -> RideEmulator | None:
+        cfg = self.cfg
+        try:
+            lan = cfg.network_address or self._lan
+            if lan is None:
+                lan = net.pick_address(net.list_adapters(), net.default_route_ip())
+            if not lan:
+                log.info("Set [network] address in %s to enable the Zwift link.", self.cfg_path)
+                raise OSError("No LAN address found")
+            emulator = self._emulator_factory(lan, device_name=cfg.device_name)
+            emulator.on_state_change = core.on_emulator_state
+            await emulator.start()
+        except Exception as exc:  # noqa: BLE001 - keyboard steering is available without the network link
+            core.on_emulator_state(EmulatorState.STOPPED)
+            log.warning("Zwift link could not start: %s", exc)
+            self.events.zwift_unavailable(str(exc))
+            return None
+        log.info("Advertising '%s' on %s:%d. In Zwift: Paired Devices -> Controls -> pair it.",
+                 emulator.advertised_name, lan, emulator.bound_port)
+        return emulator
+
+    def _announce_picked(self, address: str) -> None:
+        device = self._emulator.advertised_name if self._emulator is not None else self.cfg.device_name
+        self.events.picked(address, device)
+
     async def _watch_mywhoosh(self, core: Core) -> None:
         while True:
             core.on_mywhoosh_window(self._mywhoosh.available())
@@ -290,7 +304,7 @@ class Session:
         log.info("Pick another remote: press any button on the VS200 you want to steer with ...")
         address = await self._pick_remote()
         if address:
-            self.events.picked(address, self._emulator.advertised_name)
+            self._announce_picked(address)
         else:
             log.warning("No VS200 was pressed within 2 minutes; keeping %s", self.cfg.vs200_address)
         self._start_input()
@@ -306,11 +320,12 @@ class Session:
                 timer = ReleaseTimer(self.release_after_s)
             was_released = self._released
             mywhoosh_active = self._mywhoosh.active()
-            if self._released and (zwift_connected(emulator.state) or mywhoosh_active):
+            zwift_state = emulator.state if emulator is not None else EmulatorState.STOPPED
+            if self._released and (zwift_connected(zwift_state) or mywhoosh_active):
                 await self._stop_wake_watch()
                 self._released = False
                 self._start_input()
-            elif timer.update(emulator.state, loop.time(), mywhoosh_active=mywhoosh_active) and not self._released:
+            elif timer.update(zwift_state, loop.time(), mywhoosh_active=mywhoosh_active) and not self._released:
                 await self._release()
 
     async def _release(self) -> None:

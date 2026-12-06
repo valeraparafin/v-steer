@@ -107,6 +107,9 @@ class TrayEvents(Events):
         self._app.set_update(tag)
         self._app.notifier.once("update", tag=tag)
 
+    def zwift_unavailable(self, reason: str) -> None:
+        self._app.notifier.once("zwift_unavailable", reason=reason)
+
     def fatal(self, reason: str) -> None:
         self._app.set_error(reason)
         self._app.notifier.once("error", reason=reason)
