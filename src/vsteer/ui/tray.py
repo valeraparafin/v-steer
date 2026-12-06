@@ -53,13 +53,17 @@ class BackgroundLoop:
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
-        ready = threading.Event()
+        ready: concurrent.futures.Future[None] = concurrent.futures.Future()
 
         def main() -> None:
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
+            try:
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+            except Exception as exc:  # noqa: BLE001 - report setup errors to the tray's startup thread
+                ready.set_exception(exc)
+                return
             self._loop = loop
-            ready.set()
+            loop.call_soon(ready.set_result, None)
             try:
                 loop.run_forever()
             finally:
@@ -70,7 +74,7 @@ class BackgroundLoop:
 
         self._thread = threading.Thread(target=main, name="v-steer-session", daemon=True)
         self._thread.start()
-        ready.wait()
+        ready.result()
 
     @property
     def alive(self) -> bool:
@@ -101,11 +105,14 @@ class TrayEvents(Events):
         self._app.notifier.once("pick")
 
     def picked(self, address: str, device: str) -> None:
-        self._app.notifier.once("picked", device=device)
+        self._app.notifier.once("picked")
 
     def update_available(self, tag: str) -> None:
         self._app.set_update(tag)
         self._app.notifier.once("update", tag=tag)
+
+    def zwift_unavailable(self, reason: str) -> None:
+        self._app.notifier.once("zwift_unavailable", reason=reason)
 
     def fatal(self, reason: str) -> None:
         self._app.set_error(reason)
@@ -126,6 +133,7 @@ class TrayApp:
         self._settings_dir = settings_dir
         self._exe_path = exe_path or sys.executable
         self._lock = threading.Lock()
+        self._session_lock = threading.Lock()
         self._status = Status()
         self._error: str | None = None
         self._update_tag: str | None = None
@@ -172,12 +180,15 @@ class TrayApp:
         self._icon.run(setup)
 
     def _start_session(self) -> None:
-        try:
-            self.loop.start()
-            self.session = self._session_factory(TrayEvents(self))
-            self.loop.submit(self._run_session(self.session))
-        except Exception as exc:  # noqa: BLE001 - in pystray's setup thread an error would be lost
-            self._crashed(exc)
+        with self._session_lock:
+            if self._quitting:
+                return
+            try:
+                self.loop.start()
+                self.session = self._session_factory(TrayEvents(self))
+                self.loop.submit(self._run_session(self.session))
+            except Exception as exc:  # noqa: BLE001 - in pystray's setup thread an error would be lost
+                self._crashed(exc)
 
     async def _run_session(self, session: Session) -> None:
         try:
@@ -352,7 +363,8 @@ class TrayApp:
         self._quit_thread.start()
 
     def _shutdown(self) -> None:
-        session = self.session
+        with self._session_lock:
+            session = self.session
         if session is not None and self.loop.alive:
             try:
                 self.loop.submit(session.stop()).result(QUIT_TIMEOUT_S)

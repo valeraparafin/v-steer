@@ -1,3 +1,3 @@
-"""Steer in Zwift with a ThinkRider VS200 remote."""
+"""Steer in Zwift or MyWhoosh with a ThinkRider VS200 remote."""
 
-__version__ = "0.2.2"
+__version__ = "0.2.3"

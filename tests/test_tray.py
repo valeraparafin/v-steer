@@ -209,7 +209,7 @@ def test_the_tray_starts_idle_and_runs_the_session_on_its_own_thread(tmp_path):
     wait_for(lambda: h.session.calls)
     assert h.session.calls[0] == ("run", "v-steer-session")
     assert h.icon.icon.tobytes() == render(IconState.IDLE, 32).tobytes()
-    assert h.icon.title == "V-Steer 0.2.0 · Remote: searching · Zwift: waiting"
+    assert h.icon.title == "V-Steer 0.2.0 · Remote: searching · Game: waiting"
     assert h.quit() == 0
 
 
@@ -217,14 +217,30 @@ def test_status_changes_reach_the_icon_and_tooltip(tmp_path):
     h = Harness(tmp_path).start()
     h.session.events.status(Status(InputState.CONNECTED, EmulatorState.READY))
     assert h.icon.icon.tobytes() == render(IconState.READY, 32).tobytes()
-    assert h.icon.title == "V-Steer 0.2.0 · Remote: connected · Zwift: ready"
-    assert h.labels()[0] == "Remote: connected · Zwift: ready"
+    assert h.icon.title == "V-Steer 0.2.0 · Remote: connected · Game: Zwift"
+    assert h.labels()[0] == "Remote: connected · Game: Zwift"
+    h.session.events.status(Status(InputState.CONNECTED, mywhoosh_open=True))
+    assert h.icon.icon.tobytes() == render(IconState.READY, 32).tobytes()
+    assert h.icon.title == "V-Steer 0.2.0 · Remote: connected · Game: MyWhoosh"
+    assert h.labels()[0] == "Remote: connected · Game: MyWhoosh"
     h.quit()
+
+
+def test_zwift_link_warning_keeps_mywhoosh_available_in_the_tray(tmp_path):
+    h = Harness(tmp_path).start()
+    try:
+        h.session.events.zwift_unavailable("No LAN address found")
+        h.session.events.status(Status(InputState.CONNECTED, mywhoosh_open=True))
+        assert "No LAN address found" in h.icon.notes[0][0]
+        assert h.labels()[0] == "Remote: connected · Game: MyWhoosh"
+        assert h.icon.icon.tobytes() == render(IconState.READY, 32).tobytes()
+    finally:
+        h.quit()
 
 
 def test_menu_matches_the_spec(tmp_path):
     h = Harness(tmp_path).start()
-    assert h.labels() == ["Remote: searching · Zwift: waiting", "Swap + and −", "Pick another remote…",
+    assert h.labels() == ["Remote: searching · Game: waiting", "Swap + and −", "Pick another remote…",
                           "Start with Windows", "Open log", "Open settings folder", "Help", "Quit"]
     assert not h.items()[0].enabled  # the status line is not a button
     h.quit()
@@ -264,7 +280,7 @@ def test_pick_and_picked_notify_once_until_pick_another(tmp_path):
     events.pick_started()
     assert [n for n, _ in h.icon.notes] == [
         "Press a button on the VS200 you want to steer with.",
-        "Remote saved. In Zwift: Paired Devices → Controls → KICKR BIKE PRO 1337.",
+        "Remote saved.",
     ]
     h.click("Pick another remote…")
     wait_for(lambda: "pick_another" in h.session.calls)
@@ -304,13 +320,52 @@ def test_swap_click_reaches_the_session_on_its_loop(tmp_path):
 
 def test_quit_stops_the_session_then_the_tray(tmp_path):
     h = Harness(tmp_path).start()
+    wait_for(lambda: h.session.calls)
     assert h.quit() == 0
     assert "stop" in h.session.calls
     assert not h.app.loop.alive
 
 
-def test_a_click_after_the_session_died_is_ignored(tmp_path, caplog):
+def test_quit_waits_for_session_creation_already_in_progress(tmp_path):
+    h = Harness(tmp_path)
+    factory = h.app._session_factory
+    entered = threading.Event()
+    release = threading.Event()
+
+    def delayed_factory(events):
+        entered.set()
+        assert release.wait(2)
+        return factory(events)
+
+    h.app._session_factory = delayed_factory
+    h.start()
+    try:
+        assert entered.wait(1)
+        h.click("Quit")
+        assert not h.icon.stopped.wait(0.1)
+    finally:
+        release.set()
+        h.thread.join(5)
+    assert h.rc == 0
+    assert "stop" in h.session.calls
+    assert not h.app.loop.alive
+
+
+def test_tray_can_quit_if_background_loop_creation_fails(tmp_path, monkeypatch):
+    def broken_loop():
+        raise OSError("background loop failed to initialize")
+
+    monkeypatch.setattr(asyncio, "new_event_loop", broken_loop)
     h = Harness(tmp_path).start()
+    wait_for(lambda: h.icon.notes)
+    assert "background loop failed to initialize" in h.icon.notes[0][0]
+    assert h.quit() == 0
+
+
+def test_a_click_after_the_session_died_is_ignored(tmp_path, caplog):
+    h = Harness(tmp_path, run_result=0).start()
+    session = h.session
+    wait_for(lambda: session.calls)
     h.app.loop.stop()
     with caplog.at_level(logging.INFO, logger="vsteer"):
         h.click("Swap + and −")

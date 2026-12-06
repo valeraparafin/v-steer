@@ -340,6 +340,33 @@ async def test_a_release_alone_is_not_a_delivered_steer(emu, monkeypatch):
     await z.close()
 
 
+@pytest.mark.parametrize("release_blocked", [False, True])
+async def test_cancelling_a_zwift_pulse_attempts_a_bounded_release(emu, monkeypatch, release_blocked):
+    z = await FakeZwift.connect(emu.bound_port)
+    await z.session()
+    first_press = asyncio.Event()
+    frames = []
+
+    async def record(char_uuid, value):
+        frames.append(value)
+        first_press.set()
+        if release_blocked and value == P.RELEASED_FRAME:
+            await asyncio.Event().wait()
+        return 1
+
+    monkeypatch.setattr(ride_module, "RELEASE_SEND_TIMEOUT_S", 0.02, raising=False)
+    monkeypatch.setattr(emu.dircon, "notify", record)
+    task = asyncio.create_task(emu.pulse(Tap.LEFT, 500))
+    try:
+        await asyncio.wait_for(first_press.wait(), 1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 0.5)
+        assert frames == [P.keypad_frame(Tap.LEFT), P.RELEASED_FRAME]
+    finally:
+        await z.close()
+
+
 async def test_keepalive_survives_an_unexpected_error(monkeypatch):
     """Review of #6: a keepalive that dies mid-ride would let Zwift drop the controller every 20 s."""
     emulator = RideEmulator("127.0.0.1", port=0, advertise=False, keepalive_s=0.01)
