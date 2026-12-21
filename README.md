@@ -20,6 +20,7 @@ Your other VS200 keeps shifting through the trainer as before.
    any button. The app remembers this remote.
 5. For Zwift, open **Paired Devices → Controls** and pick **KICKR BIKE PRO 1337**.
    Zwift says "Welcome to steering". For MyWhoosh, open the game on the same PC and keep it in focus.
+   For background steering, see [Direct MyWhoosh steering](#direct-mywhoosh-steering-experimental).
 
    <img src="docs/screens/zwift-pair.png" width="400" alt="Zwift's Pair Device list with KICKR BIKE PRO 1337 ticked">
 
@@ -40,8 +41,28 @@ V-Steer automatically gives a ready Zwift Controls connection priority. MyWhoosh
 `→` when its window has keyboard focus and the Zwift link is still waiting. Close the tray menu and
 click the game window to return focus to MyWhoosh.
 
-After 10 minutes without a connected Zwift session or a focused MyWhoosh window, V-Steer lets the
+After 10 minutes without a game connection or a focused MyWhoosh window, V-Steer lets the
 remote sleep to save its battery. Press a button to wake it and reconnect.
+
+### Direct MyWhoosh steering (experimental)
+
+To steer while another window has focus, run MyWhoosh and V-Steer on the same Windows PC.
+
+1. In the tray menu, choose **Open settings folder** and open `config.toml`.
+2. Set `direct = true` in the existing `[mywhoosh]` section. If the section is missing, add these lines at the end.
+
+   ```toml
+   [mywhoosh]
+   direct = true
+   ```
+
+3. Quit and restart V-Steer. In MyWhoosh, open **Device Connection**, click the handlebar icon
+   next to **BLE** and choose **Yes**. The blue icon confirms the connection.
+4. Start riding and switch to another window. Each tap sends one steering command.
+   **Open log** shows `MyWhoosh over OpenBikeControl` for direct steering.
+
+Zwift Controls keeps priority. When the direct link disconnects, focus MyWhoosh to use arrow-key steering.
+To disable direct steering, set `direct = false` and restart V-Steer.
 
 ## The tray icon
 
@@ -75,6 +96,7 @@ then quit and start the app again.
 
 | setting | default | what it does |
 |---------|---------|--------------|
+| `direct` under `[mywhoosh]` | `false` | steer over OpenBikeControl while another window has focus |
 | `swap` | `false` | `true`: `+` steers left (menu: **Swap + and −**) |
 | `pulse_ms` | `200` | how long one tap holds the steer (50..2000) |
 | `address` under `[vs200]` | your remote | menu: **Pick another remote…** |

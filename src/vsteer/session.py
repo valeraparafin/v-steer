@@ -12,6 +12,7 @@ from pathlib import Path
 from . import config, net, update
 from .core import Core, Status
 from .mywhoosh import MyWhooshKeyboard
+from .mywhoosh_network import MyWhooshNetwork
 from .vs200 import SCAN_S, InputState, Vs200Input, find_remote, pick_remote
 from .zwift.ride import EmulatorState, RideEmulator
 
@@ -218,19 +219,22 @@ class Session:
                 self.events.fatal("No VS200 was pressed within 2 minutes")
                 return 2
 
-        core = Core(cfg, emulator=None, mywhoosh=self._mywhoosh)
+        mywhoosh_network = MyWhooshNetwork() if cfg.mywhoosh_direct else None
+        core = Core(cfg, emulator=None, mywhoosh=self._mywhoosh, mywhoosh_network=mywhoosh_network)
         core.subscribe(self.events.status)
         emulator = await self._start_zwift(core)
         core.emulator = emulator
         self._emulator, self._core = emulator, core
-        if address:
-            self._announce_picked(address)
-        if emulator is not None:
-            self._spawn(_hint_loop(emulator))
-        self._spawn(self._release_loop(emulator))
-        self._spawn(self._watch_mywhoosh(core))
-        self._start_input()
         try:
+            if mywhoosh_network is not None:
+                await self._start_mywhoosh(mywhoosh_network, core)
+            if address:
+                self._announce_picked(address)
+            if emulator is not None:
+                self._spawn(_hint_loop(emulator))
+            self._spawn(self._release_loop(emulator))
+            self._spawn(self._watch_mywhoosh(core))
+            self._start_input()
             await self._crashed  # raises if a background job failed unexpectedly; else until cancelled
         finally:
             self._core = None
@@ -239,8 +243,12 @@ class Session:
                     task.cancel()
             await asyncio.gather(*self._tasks, *(t for t in (self._input_task,) if t), return_exceptions=True)
             await core.stop()
-            if emulator is not None:
-                await emulator.stop()
+            try:
+                if mywhoosh_network is not None:
+                    await mywhoosh_network.stop()
+            finally:
+                if emulator is not None:
+                    await emulator.stop()
         return 0
 
     # --- actions from the UI -----------------------------------------------------
@@ -266,9 +274,7 @@ class Session:
     async def _start_zwift(self, core: Core) -> RideEmulator | None:
         cfg = self.cfg
         try:
-            lan = cfg.network_address or self._lan
-            if lan is None:
-                lan = net.pick_address(net.list_adapters(), net.default_route_ip())
+            lan = self._lan_address()
             if not lan:
                 log.info("Set [network] address in %s to enable the Zwift link.", self.cfg_path)
                 raise OSError("No LAN address found")
@@ -283,6 +289,25 @@ class Session:
         log.info("Advertising '%s' on %s:%d. In Zwift: Paired Devices -> Controls -> pair it.",
                  emulator.advertised_name, lan, emulator.bound_port)
         return emulator
+
+    def _lan_address(self) -> str | None:
+        lan = self.cfg.network_address or self._lan
+        if lan is None:
+            return net.pick_address(net.list_adapters(), net.default_route_ip())
+        return lan
+
+    async def _start_mywhoosh(self, link: MyWhooshNetwork, core: Core) -> None:
+        link.on_connection = core.on_mywhoosh_connection
+        try:
+            lan = self._lan_address()
+            if not lan:
+                raise OSError("No LAN address found")
+            await link.start(lan)
+        except Exception as exc:  # noqa: BLE001 - keyboard steering remains available
+            log.warning("MyWhoosh OpenBikeControl could not start: %s", exc)
+        else:
+            log.info("Advertising V-Steer for MyWhoosh on %s:%d. Select it from the OpenBikeControl tile.",
+                     lan, link.port)
 
     def _announce_picked(self, address: str) -> None:
         device = self._emulator.advertised_name if self._emulator is not None else self.cfg.device_name
@@ -319,7 +344,8 @@ class Session:
             if was_released and not self._released:  # back by a press or a pick: count 10 min anew
                 timer = ReleaseTimer(self.release_after_s)
             was_released = self._released
-            mywhoosh_active = self._mywhoosh.active()
+            mywhoosh_linked = self._core is not None and self._core.status.mywhoosh_connected
+            mywhoosh_active = mywhoosh_linked or self._mywhoosh.active()
             zwift_state = emulator.state if emulator is not None else EmulatorState.STOPPED
             if self._released and (zwift_connected(zwift_state) or mywhoosh_active):
                 await self._stop_wake_watch()
