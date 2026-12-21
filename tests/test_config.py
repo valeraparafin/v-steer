@@ -194,13 +194,14 @@ def test_every_setting_is_written_read_and_known(tmp_path):
 
 
 def test_saved_file_matches_the_old_template(tmp_path):
-    """Same sections, keys, order, values and comments as v0.2.1 wrote (spacing before # may differ)."""
+    """Existing defaults and comments keep the v0.2.1 template alongside new settings."""
     p = tmp_path / "config.toml"
     save(Config(), p)
     old = (
         '[vs200]\naddress = ""   # filled on first run\nswap = false               # false: + = right, - = left\n\n'
         "[steer]\npulse_ms = 200       # how long one tap holds the D-pad (50..2000)\n\n"
         '[zwift]\ndevice_name = "KICKR BIKE PRO 1337"\n\n'
+        "[mywhoosh]\ndirect = false  # enable OpenBikeControl over the network\n\n"
         '[network]\naddress = ""   # empty = auto\n\n'
         "[updates]\ncheck = true        # look for a new version on GitHub at start\n"
     )

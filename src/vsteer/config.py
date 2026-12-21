@@ -26,6 +26,7 @@ class Config:
     device_name: str = DEFAULT_DEVICE_NAME
     network_address: str = ""
     check_updates: bool = True
+    mywhoosh_direct: bool = False
 
 
 _DEFAULTS = Config()
@@ -67,6 +68,7 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("vs200", "swap", "swap", "false: + = right, - = left"),
     Setting("steer", "pulse_ms", "pulse_ms", f"how long one tap holds the D-pad ({PULSE_MIN_MS}..{PULSE_MAX_MS})"),
     Setting("zwift", "device_name", "device_name"),
+    Setting("mywhoosh", "direct", "mywhoosh_direct", "enable OpenBikeControl over the network"),
     Setting("network", "address", "network_address", "empty = auto"),
     Setting("updates", "check", "check_updates", "look for a new version on GitHub at start"),
 )
