@@ -69,18 +69,21 @@ To disable direct steering, set `direct = false` and restart V-Steer.
 | icon | means |
 |------|-------|
 | <img src="docs/tray/ready.png" width="24"> | remote connected and a game selected |
-| <img src="docs/tray/partial.png" width="24"> | waiting for the remote or a game |
-| <img src="docs/tray/idle.png" width="24"> | waiting for both the remote and a game |
-| <img src="docs/tray/error.png" width="24"> | V-Steer can't steer; **Open log** in the menu says why |
+| <img src="docs/tray/partial.png" width="24"> | yellow dot, remote connected and waiting for a game |
+| <img src="docs/tray/idle.png" width="24"> | blue dot, searching for the remote |
+| <img src="docs/tray/asleep.png" width="24"> | remote asleep, press a button to wake it |
+| <img src="docs/tray/error.png" width="24"> | red exclamation mark, V-Steer cannot steer. **Open log** in the menu says why |
 
-Hover the icon to see **Game: Zwift**, **Game: MyWhoosh**, or **Game: waiting**. MyWhoosh stays selected
-while its window is open, including when you open the tray. The tooltip also shows the remote's
-battery level, which is passed on to Zwift. A notification warns when it drops to 15%.
+Hover over the icon to see the remote status and selected game. MyWhoosh stays selected
+while its window is open, including when you open the tray.
 
-Right-click the icon for the menu: **Swap + and −**, **Pick another remote…**, **Start with
-Windows**, **Open log**, **Open settings folder**, **Help** and **Quit**.
+Right-click to see **Remote**, **Battery** (when available) and **Game**. Reopen the menu
+to refresh these rows if the connection changes while the menu is open. The remote symbol
+follows **Swap + and −**. The battery is green at 50% or above, yellow at 25–49% and red
+below 25%. V-Steer passes the battery level to Zwift and warns at 15% or below.
 
-<img src="docs/screens/tray-menu.png" width="302" alt="The V-Steer tray menu with Start with Windows ticked and a Download item for a new version">
+The version appears under **Help**. Use **Pick another remote…** to change remotes,
+**Open log** to troubleshoot, or **Open settings folder** to find your configuration.
 
 **Start with Windows** remembers where `V-Steer.exe` is: after moving it, untick and tick again.
 
@@ -125,7 +128,6 @@ then quit and start the app again.
 
 ## What's next
 
-- a clearer tray: what V-Steer is waiting for, and the remote's charge on the icon;
 - actions on double presses (Ride On, U-turn, ...), chosen in the menu;
 - more cycling apps, starting with MyWhoosh;
 - macOS.

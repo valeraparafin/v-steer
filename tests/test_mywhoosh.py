@@ -72,7 +72,7 @@ async def test_ready_zwift_wins_even_with_mywhoosh_focused_and_releases_priority
     core = Core(Config(pulse_ms=1), emulator, mywhoosh=MyWhooshKeyboard(desktop))
     core.on_mywhoosh_window(True)
     core.on_emulator_state(EmulatorState.READY)
-    assert status_line(core.status).endswith("Game: Zwift")
+    assert status_line(core.status).endswith("· Zwift")
 
     core.on_tap(Tap.LEFT)
     await core.wait_idle()
@@ -81,7 +81,7 @@ async def test_ready_zwift_wins_even_with_mywhoosh_focused_and_releases_priority
     emulator.pulse.assert_awaited_once_with(Tap.LEFT, 1)
 
     core.on_emulator_state(EmulatorState.ADVERTISING)
-    assert status_line(core.status).endswith("Game: MyWhoosh")
+    assert status_line(core.status).endswith("· MyWhoosh")
     core.on_tap(Tap.RIGHT)
     await core.wait_idle()
 
@@ -121,12 +121,12 @@ async def test_session_shows_mywhoosh_in_the_background_until_the_game_closes(tm
     core.subscribe(statuses.put_nowait)
     watch = asyncio.create_task(session._watch_mywhoosh(core))
     try:
-        assert status_line(await statuses.get()).endswith("Game: waiting")
-        assert status_line(await asyncio.wait_for(statuses.get(), 1)).endswith("Game: MyWhoosh")
+        assert status_line(await statuses.get()).endswith("Game waiting")
+        assert status_line(await asyncio.wait_for(statuses.get(), 1)).endswith("· MyWhoosh")
         desktop.window = 202
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(statuses.get(), 0.5)
-        assert status_line(core.status).endswith("Game: MyWhoosh")
+        assert status_line(core.status).endswith("· MyWhoosh")
         core.on_tap(Tap.LEFT)
         await core.wait_idle()
         assert desktop.keys == []
@@ -138,7 +138,7 @@ async def test_session_shows_mywhoosh_in_the_background_until_the_game_closes(tm
 
         desktop.window = 202
         desktop.process = None
-        assert status_line(await asyncio.wait_for(statuses.get(), 1)).endswith("Game: waiting")
+        assert status_line(await asyncio.wait_for(statuses.get(), 1)).endswith("Game waiting")
     finally:
         watch.cancel()
         await asyncio.gather(watch, return_exceptions=True)

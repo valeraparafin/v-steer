@@ -6,9 +6,8 @@ from collections.abc import Callable
 
 from ..core import Status
 from ..vs200 import InputState
-from .icon import IconState
+from .icon import LOW_BATTERY, IconState
 
-LOW_BATTERY = 15  # % at which the remote's battery is worth a warning (#36)
 TOOLTIP_MAX = 127  # Windows cuts the tray tooltip (szTip holds 128 characters with the terminator)
 
 MESSAGES = {
@@ -28,27 +27,40 @@ def _remote_ok(status: Status) -> bool:
 def icon_state(status: Status, error: str | None) -> IconState:
     if error:
         return IconState.ERROR
-    connected = _remote_ok(status) + (status.steering_game is not None)
-    return (IconState.IDLE, IconState.PARTIAL, IconState.READY)[connected]
+    if status.vs200 is InputState.ASLEEP:
+        return IconState.ASLEEP
+    if not _remote_ok(status):
+        return IconState.IDLE
+    return IconState.READY if status.steering_game is not None else IconState.PARTIAL
+
+
+def _remote_label(status: Status, *, menu: bool) -> str:
+    if status.vs200 is InputState.ASLEEP:
+        return "asleep (press to wake)" if menu else "asleep"
+    if not _remote_ok(status):
+        return "searching"
+    if menu or status.battery is None:
+        return "connected"
+    return f"{status.battery}%"
+
+
+def menu_rows(status: Status) -> tuple[str, str, str]:
+    game = status.steering_game
+    battery = f"Battery: {status.battery}%" if _remote_ok(status) and status.battery is not None else ""
+    return f"Remote: {_remote_label(status, menu=True)}", battery, f"Game: {game.value if game else 'waiting'}"
 
 
 def status_line(status: Status) -> str:
-    if status.vs200 is InputState.ASLEEP:
-        remote = "asleep, press a button to wake"
-    else:
-        remote = "connected" if _remote_ok(status) else "searching"
-        if _remote_ok(status) and status.battery is not None:
-            remote += f" {status.battery}%"
     game = status.steering_game
-    return f"Remote: {remote} · Game: {game.value if game else 'waiting'}"
+    return f"Remote {_remote_label(status, menu=False)} · {game.value if game else 'Game waiting'}"
 
 
 def battery_low(status: Status) -> bool:
     return status.battery is not None and status.battery <= LOW_BATTERY
 
 
-def tooltip(version: str, status: Status, error: str | None) -> str:
-    text = f"V-Steer {version} · Error: {error}" if error else f"V-Steer {version} · {status_line(status)}"
+def tooltip(status: Status, error: str | None) -> str:
+    text = f"V-Steer · Error: {error}" if error else f"V-Steer · {status_line(status)}"
     return text if len(text) <= TOOLTIP_MAX else text[:TOOLTIP_MAX - 1] + "…"
 
 
