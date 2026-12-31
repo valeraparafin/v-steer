@@ -128,9 +128,9 @@ then quit and start the app again.
 
 ## What's next
 
-- actions on double presses (Ride On, U-turn, ...), chosen in the menu;
-- more cycling apps, starting with MyWhoosh;
-- macOS.
+- [v0.3.0](https://github.com/valeraparafin/v-steer/milestone/6) — choose actions for double presses, such as Ride On or U-turn ([#44](https://github.com/valeraparafin/v-steer/issues/44)).
+- [v0.4.0](https://github.com/valeraparafin/v-steer/milestone/7) — support more cycling apps beyond Zwift and MyWhoosh ([#45](https://github.com/valeraparafin/v-steer/issues/45)).
+- [v0.5.0](https://github.com/valeraparafin/v-steer/milestone/8) — add macOS support ([#24](https://github.com/valeraparafin/v-steer/issues/24)).
 
 See the [milestones](https://github.com/valeraparafin/v-steer/milestones); ideas are welcome as
 [issues](https://github.com/valeraparafin/v-steer/issues).
