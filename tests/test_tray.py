@@ -209,20 +209,37 @@ def test_the_tray_starts_idle_and_runs_the_session_on_its_own_thread(tmp_path):
     wait_for(lambda: h.session.calls)
     assert h.session.calls[0] == ("run", "v-steer-session")
     assert h.icon.icon.tobytes() == render(IconState.IDLE, 32).tobytes()
-    assert h.icon.title == "V-Steer 0.2.0 · Remote: searching · Game: waiting"
+    assert h.icon.title == "V-Steer · Remote searching · Game waiting"
     assert h.quit() == 0
+
+
+def test_charge_changes_without_changing_game(tmp_path):
+    h = Harness(tmp_path).start()
+    try:
+        for charge in (79, 15, 0, None):
+            h.session.events.status(Status(InputState.CONNECTED, mywhoosh_connected=True, battery=charge))
+            assert h.icon.icon.tobytes() == render(IconState.READY, 32).tobytes()
+            if charge is not None:
+                assert h.labels()[:3] == ["Remote: connected", f"Battery: {charge}%", "Game: MyWhoosh"]
+                assert h.items()[1].enabled and h.items()[1].action is None
+                assert h.items()[1].status_symbol() == ("battery", charge)
+                assert f"Remote {charge}%" in h.icon.title
+        h.session.events.status(Status(InputState.ASLEEP))
+        assert h.icon.icon.tobytes() == render(IconState.ASLEEP, 32).tobytes()
+    finally:
+        h.quit()
 
 
 def test_status_changes_reach_the_icon_and_tooltip(tmp_path):
     h = Harness(tmp_path).start()
     h.session.events.status(Status(InputState.CONNECTED, EmulatorState.READY))
     assert h.icon.icon.tobytes() == render(IconState.READY, 32).tobytes()
-    assert h.icon.title == "V-Steer 0.2.0 · Remote: connected · Game: Zwift"
-    assert h.labels()[0] == "Remote: connected · Game: Zwift"
+    assert h.icon.title == "V-Steer · Remote connected · Zwift"
+    assert h.labels()[:2] == ["Remote: connected", "Game: Zwift"]
     h.session.events.status(Status(InputState.CONNECTED, mywhoosh_open=True))
     assert h.icon.icon.tobytes() == render(IconState.READY, 32).tobytes()
-    assert h.icon.title == "V-Steer 0.2.0 · Remote: connected · Game: MyWhoosh"
-    assert h.labels()[0] == "Remote: connected · Game: MyWhoosh"
+    assert h.icon.title == "V-Steer · Remote connected · MyWhoosh"
+    assert h.labels()[:2] == ["Remote: connected", "Game: MyWhoosh"]
     h.quit()
 
 
@@ -232,7 +249,7 @@ def test_zwift_link_warning_keeps_mywhoosh_available_in_the_tray(tmp_path):
         h.session.events.zwift_unavailable("No LAN address found")
         h.session.events.status(Status(InputState.CONNECTED, mywhoosh_open=True))
         assert "No LAN address found" in h.icon.notes[0][0]
-        assert h.labels()[0] == "Remote: connected · Game: MyWhoosh"
+        assert h.labels()[:2] == ["Remote: connected", "Game: MyWhoosh"]
         assert h.icon.icon.tobytes() == render(IconState.READY, 32).tobytes()
     finally:
         h.quit()
@@ -240,9 +257,10 @@ def test_zwift_link_warning_keeps_mywhoosh_available_in_the_tray(tmp_path):
 
 def test_menu_matches_the_spec(tmp_path):
     h = Harness(tmp_path).start()
-    assert h.labels() == ["Remote: searching · Game: waiting", "Swap + and −", "Pick another remote…",
-                          "Start with Windows", "Open log", "Open settings folder", "Help", "Quit"]
-    assert not h.items()[0].enabled  # the status line is not a button
+    assert h.labels() == ["Remote: searching", "Game: waiting", "Swap + and −", "Pick another remote…",
+                          "Start with Windows", "Open log", "Open settings folder", "Help", "V-Steer 0.2.0", "Quit"]
+    assert not h.items()[-2].enabled
+    assert all(item.enabled and item.action is None for item in h.items()[:2])
     h.quit()
 
 
@@ -267,7 +285,7 @@ def test_update_shows_download_and_notifies_once(tmp_path):
     h.session.events.update_available("v0.2.1")
     h.session.events.update_available("v0.2.1")
     assert "Download v0.2.1" in h.labels()
-    assert h.labels().index("Download v0.2.1") == h.labels().index("Help") + 1
+    assert h.labels().index("Download v0.2.1") == h.labels().index("V-Steer 0.2.0") + 1
     assert h.icon.notes == [("V-Steer v0.2.1 is out. Download it from the V-Steer menu.", "V-Steer")]
     h.quit()
 
@@ -294,7 +312,7 @@ def test_fatal_turns_the_icon_red_and_notifies_once(tmp_path):
     h.session.events.fatal("No LAN address found")
     h.session.events.fatal("No LAN address found")
     assert h.icon.icon.tobytes() == render(IconState.ERROR, 32).tobytes()
-    assert h.icon.title == "V-Steer 0.2.0 · Error: No LAN address found"
+    assert h.icon.title == "V-Steer · Error: No LAN address found"
     assert h.icon.notes == [("V-Steer can't steer: No LAN address found. Open the log from the V-Steer menu.",
                              "V-Steer")]
     h.session.events.status(Status(InputState.CONNECTED, EmulatorState.READY))  # an error stays an error
@@ -422,6 +440,8 @@ def test_run_error_shows_the_error_without_a_session(tmp_path):
     assert h.sessions == []
     assert h.icon.icon.tobytes() == render(IconState.ERROR, 32).tobytes()
     assert h.icon.notes[0][0].startswith("V-Steer can't steer: Config error in config.toml.")
+    assert all(row.status_symbol() is None for row in h.items()[:2])
+    assert not any(label.startswith("Battery:") for label in h.labels())
     disabled = [i.text for i in h.items() if not i.enabled]
     assert "Swap + and −" in disabled and "Pick another remote…" in disabled
     h.click("Open log")
@@ -554,3 +574,14 @@ def test_ctrl_c_during_quit_stops_the_session_once(tmp_path):
     h.app._backend = SimpleNamespace(Icon=QuitThenInterrupt, Menu=FakeMenu, MenuItem=FakeMenuItem)
     assert h.app.run() == 0
     assert h.sessions[0].calls.count("stop") == 1
+
+def test_remote_symbol_follows_swap(tmp_path):
+    h = Harness(tmp_path).start()
+    try:
+        assert h.items()[0].status_symbol() == ("remote", 0)
+        h.click("Swap")
+        wait_for(lambda: h.items()[0].status_symbol() == ("remote", 1))
+        h.click("Swap")
+        wait_for(lambda: h.items()[0].status_symbol() == ("remote", 0))
+    finally:
+        h.quit()

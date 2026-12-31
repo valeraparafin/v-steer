@@ -25,7 +25,7 @@ from .. import __version__, autostart, update
 from ..core import Status
 from ..session import Events, Session
 from .icon import IconState, render
-from .tray_model import Notifier, battery_low, icon_state, status_line, tooltip
+from .tray_model import Notifier, battery_low, icon_state, menu_rows, tooltip
 
 log = logging.getLogger("vsteer")
 
@@ -171,7 +171,11 @@ class TrayApp:
 
     def _show(self, then: Callable[[], None]) -> None:
         state, title = self._looks()
-        self._icon = self._backend.Icon(TITLE, _image(state), title, menu=self._menu())
+        icon_type = self._backend.Icon
+        if self._backend is pystray and os.name == "nt":
+            from .menu_icons import StatusIcon
+            icon_type = StatusIcon
+        self._icon = icon_type(TITLE, _image(state), title, menu=self._menu())
 
         def setup(icon) -> None:
             icon.visible = True  # first: Windows drops notifications of a hidden icon
@@ -220,7 +224,7 @@ class TrayApp:
 
     def _looks(self) -> tuple[IconState, str]:
         with self._lock:
-            return icon_state(self._status, self._error), tooltip(self._version, self._status, self._error)
+            return icon_state(self._status, self._error), tooltip(self._status, self._error)
 
     def refresh(self) -> None:
         """Redraw what changed: the icon image, the tooltip, and the menu only when its content differs."""
@@ -241,7 +245,7 @@ class TrayApp:
         """Everything the menu's callables show; the menu is rebuilt when this changes."""
         with self._lock:
             update_tag = self._update_tag
-        return (self._status_text(), update_tag, self._swap_on(), self._has_session(), self._can_pick(),
+        return (self._status_rows(), update_tag, self._swap_on(), self._has_session(), self._can_pick(),
                 self._autostart_on())
 
     def _notify(self, message: str) -> None:
@@ -251,14 +255,34 @@ class TrayApp:
             except Exception as exc:  # noqa: BLE001 - a lost notification must not stop the ride
                 log.warning("Could not show a notification: %s", exc)
 
-    def _status_text(self, _item=None) -> str:
+    def _status_rows(self) -> tuple[str, str, str]:
         with self._lock:
-            return _fit(f"Error: {self._error}", 60) if self._error else status_line(self._status)
+            if self._error:
+                return _fit(f"Error: {self._error}", 60), "", "Steering unavailable"
+            return menu_rows(self._status)
+
+    def _menu_symbol(self, kind: str) -> tuple[str, int] | None:
+        with self._lock:
+            if self._error:
+                return None
+            if kind == "battery":
+                level = self._status.battery
+                return None if level is None else (kind, max(0, min(100, level)))
+        return kind, int(self._swap_on()) if kind == "remote" else 0
 
     def _menu(self):
         item, separator = self._backend.MenuItem, self._backend.Menu.SEPARATOR
+        # Windows desaturates disabled bitmaps. Keep these rows enabled with no action.
+        remote = item(lambda _: self._status_rows()[0], None, enabled=True)
+        battery = item(lambda _: self._status_rows()[1], None, enabled=True,
+                       visible=lambda _: bool(self._status_rows()[1]))
+        game = item(lambda _: self._status_rows()[2], None, enabled=True)
+        remote.status_symbol = lambda: self._menu_symbol("remote")
+        battery.status_symbol = lambda: self._menu_symbol("battery")
+        game.status_symbol = lambda: self._menu_symbol("game")
         return self._backend.Menu(
-            item(self._status_text, None, enabled=False),
+            remote, battery, game,
+            separator,
             item("Swap + and −", self._toggle_swap, checked=lambda _item: self._swap_on(),
                  enabled=lambda _item: self._has_session()),
             item("Pick another remote…", self._pick_another, enabled=lambda _item: self._can_pick()),
@@ -268,6 +292,7 @@ class TrayApp:
             item("Open log", self._open_log),
             item("Open settings folder", self._open_settings),
             item("Help", self._help),
+            item(f"V-Steer {self._version}", None, enabled=False),
             item(lambda _item: f"Download {self._update_tag}", self._download,
                  visible=lambda _item: self._update_tag is not None),
             separator,
